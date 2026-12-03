@@ -235,6 +235,10 @@ class ApiService {
 
     _prefs = await SharedPreferences.getInstance();
 
+    // 冷启动先把手上的 Cookie 恢复出来：acw_sc__v2 有一小时左右的寿命，
+    // 复用它可以避免「首屏图片先破一轮、等接口请求完才恢复」。
+    _siteImageCookie = _prefs.getString('forum_image_cookie') ?? '';
+
     _auth = _prefs.getString('forum_auth');
     _saltkey = _prefs.getString('forum_saltkey');
 
@@ -355,6 +359,9 @@ class ApiService {
       return false;
     }
 
+    // 挑战刚解完，立刻把这枚通行证交给图片侧 —— 否则首屏图片这一轮注定失败。
+    await _syncSiteImageCookie(force: true);
+
     // 自证：带新 Cookie 重打同一地址
     try {
       final probe = await _dio.get<String>(
@@ -396,16 +403,22 @@ class ApiService {
     if (cookies.isNotEmpty) {
       await _cookieJar.saveFromResponse(Uri.parse(baseUrl), cookies);
     }
+    // 登录态恢复后立刻同步给图片侧，别让首屏图片带着空 Cookie 去撞墙。
+    await _syncSiteImageCookie(force: true);
   }
 
   /// 把 CookieJar 里站点域名的 Cookie 同步到 [_siteImageCookie]。
   ///
   /// 由请求拦截器调用，5 秒节流；纯内存操作，不产生额外网络请求。
   /// 目的只有一个：让图片组件在 `build()` 里也能拿到和接口一致的 Cookie。
-  Future<void> _syncSiteImageCookie() async {
+  ///
+  /// [force] 用于「刚解完 WAF 挑战 / 刚恢复登录态」这类关键节点：
+  /// 此时必须立刻让图片侧看到新值，不能等下一个请求。
+  Future<void> _syncSiteImageCookie({bool force = false}) async {
     final now = DateTime.now();
-    if (now.difference(_siteImageCookieSyncedAt) <
-        const Duration(seconds: 5)) {
+    if (!force &&
+        now.difference(_siteImageCookieSyncedAt) <
+            const Duration(seconds: 5)) {
       return;
     }
     _siteImageCookieSyncedAt = now;
@@ -417,6 +430,8 @@ class ApiService {
           .join('; ');
       if (value != _siteImageCookie) {
         _siteImageCookie = value;
+        // 落盘：下次冷启动直接可用，不必先经历一轮挑战。
+        unawaited(_prefs.setString('forum_image_cookie', value));
         // Cookie 变了：让还在破图的图片重新请求一次。
         ImageRequestHeaders.notifyCookieChanged();
       }
@@ -458,6 +473,10 @@ class ApiService {
     await _prefs.remove('auth');
     await _prefs.remove('saltkey');
     await _cookieJar.deleteAll();
+    // 图片侧缓存的是登录态，退出时必须一并清掉，否则换号后仍用旧凭证取图。
+    _siteImageCookie = '';
+    await _prefs.remove('forum_image_cookie');
+    ImageRequestHeaders.notifyCookieChanged();
     _notifyLoginChanged();
   }
 

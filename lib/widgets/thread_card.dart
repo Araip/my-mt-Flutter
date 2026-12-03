@@ -260,27 +260,51 @@ class _ThumbnailStrip extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: ImageRequestHeaders.revision,
       builder: (BuildContext context, int revision, Widget? _) {
-        final columns = thumbs.length >= 3 ? 3 : thumbs.length;
-        // 单图给宽幅（接近帖子正文的观感），多图给方格。
-        final aspectRatio = columns == 1 ? 16 / 9 : 1.18;
-        return Row(
-          children: [
-            for (var i = 0; i < columns; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
+        Widget tile(int index, {BorderRadius? radius}) {
+          return ClipRRect(
+            borderRadius: radius ?? BorderRadius.circular(11),
+            child: _Thumb(url: thumbs[index], revision: revision),
+          );
+        }
+
+        if (thumbs.length == 1) {
+          // 单图走宽幅，观感接近正文里的配图。
+          return AspectRatio(
+            aspectRatio: 16 / 8.4,
+            child: tile(0),
+          );
+        }
+        if (thumbs.length == 2) {
+          return SizedBox(
+            height: 128,
+            child: Row(
+              children: [
+                Expanded(child: tile(0)),
+                const SizedBox(width: 3),
+                Expanded(child: tile(1)),
+              ],
+            ),
+          );
+        }
+        // 三张：左大右二，比三等分更容易一眼看出主图。
+        return SizedBox(
+          height: 132,
+          child: Row(
+            children: [
+              Expanded(flex: 5, child: tile(0)),
+              const SizedBox(width: 3),
               Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(11),
-                  child: AspectRatio(
-                    aspectRatio: aspectRatio,
-                    child: _Thumb(
-                      url: thumbs[i],
-                      revision: revision,
-                    ),
-                  ),
+                flex: 3,
+                child: Column(
+                  children: [
+                    Expanded(child: tile(1)),
+                    const SizedBox(height: 3),
+                    Expanded(child: tile(2)),
+                  ],
                 ),
               ),
             ],
-          ],
+          ),
         );
       },
     );
