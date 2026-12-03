@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/analytics_service.dart';
 import '../services/api_service.dart';
+import '../services/image_request_headers.dart';
 import '../widgets/app_state_view.dart';
 import '../widgets/thread_card.dart';
 import '../routes/thread_routes.dart';
@@ -211,6 +212,13 @@ class _HomePageState extends State<HomePage> {
         _page = 1;
         _hasMore = items.isNotEmpty;
       });
+      // 列表图也在图床/WAF 后面：拿到数据后预热一次，
+      // Cookie 就绪时 _ThumbnailStrip 会自己重建补图。
+      unawaited(
+        ImageRequestHeaders.warmUp(
+          items.expand((Thread thread) => thread.thumbnails),
+        ),
+      );
     } catch (e) {
       if (mounted) setState(() => _error = '加载失败：$e');
     } finally {
@@ -237,6 +245,13 @@ class _HomePageState extends State<HomePage> {
           _page = nextPage;
         }
       });
+      if (items.isNotEmpty) {
+        unawaited(
+          ImageRequestHeaders.warmUp(
+            items.expand((Thread thread) => thread.thumbnails),
+          ),
+        );
+      }
     } catch (_) {
       // 保留当前列表。
     } finally {

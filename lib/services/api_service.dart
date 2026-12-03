@@ -15,6 +15,7 @@ import '../data/portal_parser.dart';
 import '../data/user_center_parser.dart';
 import '../models/models.dart';
 import 'interstitial_detector.dart';
+import 'image_request_headers.dart';
 import 'waf_challenge.dart';
 
 /// MT 论坛网络门面。
@@ -62,6 +63,17 @@ class ApiService {
   final Map<String, Future<ThreadDetail>> _findPostPageRequests = {};
   final Map<String, Future<_FavoriteDetailData?>> _favoriteDetailRequests = {};
   static const Duration _findPostPageCacheTtl = Duration(minutes: 2);
+
+  /// 站点域名下的 Cookie 串缓存，供图片组件**同步**读取。
+  ///
+  /// `CookieJar` 只有异步 API，而图片请求头要在 `build()` 里同步拼出来，
+  /// 所以这里维护一份内存副本：每次网络请求顺手刷新（带节流），
+  /// 图片侧读到的就是「截至最近一次请求时」的有效 Cookie。
+  String _siteImageCookie = '';
+  DateTime _siteImageCookieSyncedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 同步读取的站点 Cookie（含 `acw_sc__v2` 通行证与登录态）。可能为空串。
+  String get siteImageCookie => _siteImageCookie;
 
   bool get isLoggedIn =>
       (_auth?.isNotEmpty ?? false) && (_saltkey?.isNotEmpty ?? false);
@@ -138,6 +150,18 @@ class ApiService {
       ),
     );
     _dio.interceptors.add(CookieManager(_cookieJar));
+
+    // 图片组件要的站点 Cookie 从这里取（同步读缓存）。
+    ImageRequestHeaders.siteCookieProvider = () => _siteImageCookie;
+    // 每个请求顺手刷新一次缓存（5 秒节流），让图片侧始终贴近接口侧的状态。
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) async {
+          await _syncSiteImageCookie();
+          handler.next(options);
+        },
+      ),
+    );
     _desktopDio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 15),
@@ -371,6 +395,33 @@ class ApiService {
     }
     if (cookies.isNotEmpty) {
       await _cookieJar.saveFromResponse(Uri.parse(baseUrl), cookies);
+    }
+  }
+
+  /// 把 CookieJar 里站点域名的 Cookie 同步到 [_siteImageCookie]。
+  ///
+  /// 由请求拦截器调用，5 秒节流；纯内存操作，不产生额外网络请求。
+  /// 目的只有一个：让图片组件在 `build()` 里也能拿到和接口一致的 Cookie。
+  Future<void> _syncSiteImageCookie() async {
+    final now = DateTime.now();
+    if (now.difference(_siteImageCookieSyncedAt) <
+        const Duration(seconds: 5)) {
+      return;
+    }
+    _siteImageCookieSyncedAt = now;
+    try {
+      final cookies = await _cookieJar.loadForRequest(Uri.parse(baseUrl));
+      final value = cookies
+          .where((Cookie c) => c.value.isNotEmpty)
+          .map((Cookie c) => '${c.name}=${c.value}')
+          .join('; ');
+      if (value != _siteImageCookie) {
+        _siteImageCookie = value;
+        // Cookie 变了：让还在破图的图片重新请求一次。
+        ImageRequestHeaders.notifyCookieChanged();
+      }
+    } catch (_) {
+      // 拿不到就维持旧值：图片可降级，接口不受影响。
     }
   }
 
