@@ -104,8 +104,12 @@ class ThreadCard extends StatelessWidget {
                   ),
                 ),
               ],
-              // 规则：少于 3 张完全不外显，有 3 张及以上固定展示前三张。
-              if (thumbs.length >= 3) ...[
+              // 规则：帖子带图就展示，最多三张。
+              //
+              // 旧规则是「少于 3 张完全不外显」，导致绝大多数只有 1~2 张图的
+              // 帖子在首页/板块/搜索里看起来像纯文字帖 —— 用户会直接认为
+              // 「列表不显示图片」。一张就占满宽度展示，两张对半分。
+              if (thumbs.isNotEmpty) ...[
                 const SizedBox(height: 11),
                 _ThumbnailStrip(thumbs: thumbs.take(3).toList()),
               ],
@@ -251,39 +255,67 @@ class _ThumbnailStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        for (var i = 0; i < 3; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(11),
-              child: AspectRatio(
-                aspectRatio: 1.18,
-                child: CachedNetworkImage(
-                  imageUrl: thumbs[i],
-                  httpHeaders: ImageRequestHeaders.headersFor(thumbs[i]),
-                  fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 120),
-                  placeholder: (_, __) => Container(
-                    color: colors.surfaceContainerHighest,
-                  ),
-                  errorWidget: (_, __, ___) => Container(
-                    color: colors.surfaceContainerHighest,
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.broken_image_outlined,
-                      size: 19,
-                      color: colors.outline,
+    // 监听 Cookie 版本：预热/登录状态变化后换 key 重建，
+    // 否则 provider 相等，破图不会自己恢复。
+    return ValueListenableBuilder<int>(
+      valueListenable: ImageRequestHeaders.revision,
+      builder: (BuildContext context, int revision, Widget? _) {
+        final columns = thumbs.length >= 3 ? 3 : thumbs.length;
+        // 单图给宽幅（接近帖子正文的观感），多图给方格。
+        final aspectRatio = columns == 1 ? 16 / 9 : 1.18;
+        return Row(
+          children: [
+            for (var i = 0; i < columns; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(11),
+                  child: AspectRatio(
+                    aspectRatio: aspectRatio,
+                    child: _Thumb(
+                      url: thumbs[i],
+                      revision: revision,
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
-      ],
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Thumb extends StatelessWidget {
+  final String url;
+  final int revision;
+
+  const _Thumb({required this.url, required this.revision});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return CachedNetworkImage(
+      // key 里带上 Cookie 版本：版本变了就等于换了一个新组件，
+      // CachedNetworkImage 才会重新发请求（它不比较 headers）。
+      key: ValueKey<String>('thumb-$url-$revision'),
+      imageUrl: url,
+      httpHeaders: ImageRequestHeaders.headersFor(url),
+      fit: BoxFit.cover,
+      fadeInDuration: const Duration(milliseconds: 120),
+      placeholder: (_, __) => Container(
+        color: colors.surfaceContainerHighest,
+      ),
+      errorWidget: (_, __, ___) => Container(
+        color: colors.surfaceContainerHighest,
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.broken_image_outlined,
+          size: 19,
+          color: colors.outline,
+        ),
+      ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:flutter/foundation.dart';
 
 /// 图床（`icdn.binmt.cc` 等）在阿里云 ESA WAF 后面：不带 `acw_sc__v2` 通行
 /// Cookie 去取图，服务器会 307 重定向回**它自己**，而 Dart 的 HttpClient /
@@ -62,6 +63,32 @@ class ImageRequestHeaders {
   static CookieJar? _jar;
   static Dio? _dio;
 
+  /// 站点自身域名可用的 Cookie 提供者，由 `ApiService` 在 `init()` 时注入。
+  ///
+  /// **必须是同步的**：它会在 `build()` 里被 `headersFor` 调用，不能等网络。
+  /// `ApiService` 用一个节流刷新的内存缓存实现它，取的是 CookieJar 里已经存在的
+  /// `acw_sc__v2` 通行证和登录态 —— 只是「复用」，不发任何新请求，因此不会像
+  /// 主动预热那样把通行证打废。
+  ///
+  /// 没有这个，`bbs.binmt.cc` 上的附件图（`forum.php?mod=image&aid=...`）就带着
+  /// 空 Cookie 去打 WAF，被 307 跳回自己，Dart 的 HttpClient 不保存 Cookie，
+  /// 于是死循环，界面上就是破图 —— 这正是「帖子正文和列表图全都不显示」的原因。
+  static String Function()? siteCookieProvider;
+
+  /// Cookie 版本号。图片组件监听它，版本一变就换 key 重建，
+  /// 让 `CachedNetworkImage` 重新发起请求。
+  ///
+  /// 为什么必须这么干：`CachedNetworkImageProvider` 的 `operator ==` 只比较
+  /// `url` / `scale` / 尺寸，**不比较 `headers`**。所以「预热完成后 setState
+  /// 重建」并不能让图片重新请求 —— provider 判定相等，直接复用上一次失败的
+  /// ImageStream，界面照样是破图。只有换 key 才能真正重来一次。
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  /// 外部（例如 `ApiService` 刷新了站点 Cookie）调用它，通知所有图片重建。
+  static void notifyCookieChanged() {
+    revision.value = revision.value + 1;
+  }
+
   /// host -> 可直接塞进图片请求头的 Cookie 串。
   static final Map<String, String> _cookieByHost = <String, String>{};
 
@@ -110,7 +137,15 @@ class ImageRequestHeaders {
     };
     final host = _hostOf(url);
     if (host == null) return headers;
-    if (_neverWarmHosts.contains(host)) return headers;
+    if (_neverWarmHosts.contains(host)) {
+      // 站点自身：不做主动预热（见 [_neverWarmHosts]），但把 ApiService
+      // 已经握着的那份 Cookie 复用过来。没有它，附件图必被 WAF 打回。
+      final siteCookie = siteCookieProvider?.call() ?? '';
+      if (siteCookie.isNotEmpty) {
+        headers['Cookie'] = siteCookie;
+      }
+      return headers;
+    }
     final cookie = _cookieByHost[host];
     if (cookie != null && cookie.isNotEmpty) {
       headers['Cookie'] = cookie;
@@ -212,6 +247,8 @@ class ImageRequestHeaders {
           !looksLikeHtml) {
         _cookieByHost[host] = cookieHeader;
         _cooldownUntil.remove(host);
+        // Cookie 变了：通知图片组件重建，否则它们还挂着上一次失败的 ImageStream。
+        notifyCookieChanged();
       } else {
         _cooldownUntil[host] = DateTime.now().add(_failCooldown);
       }
@@ -241,5 +278,6 @@ class ImageRequestHeaders {
     _cooldownUntil.clear();
     _warming.clear();
     _triedHosts.clear();
+    notifyCookieChanged();
   }
 }

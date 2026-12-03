@@ -154,6 +154,36 @@ class ForumParser {
         }
       }
 
+      // 兜底：模板改版后上面那些容器 class 可能整体失效，结果就是
+      // 「列表里一张图都不显示」。这里退一步扫卡片内所有 <img>，
+      // 只排掉头像、表情和站点图标。
+      if (thumbnails.isEmpty) {
+        for (final img in el.querySelectorAll('img')) {
+          final classes =
+              img.classes.map((value) => value.toLowerCase()).toSet();
+          if (classes.contains('top_tximg') || classes.contains('avatar')) {
+            continue;
+          }
+          final src = img.attributes['file'] ??
+              img.attributes['zoomfile'] ??
+              img.attributes['data-src'] ??
+              img.attributes['data-original'] ??
+              img.attributes['src'];
+          final url = _absoluteUrl(src, baseUrl);
+          if (url == null) continue;
+          final lower = url.toLowerCase();
+          if (SmileyCatalog.isForumSmileyUrl(lower) ||
+              lower.contains('/static/image/') ||
+              lower.contains('avatar.php') ||
+              lower.contains('/uc_server/avatar') ||
+              thumbnails.contains(url)) {
+            continue;
+          }
+          thumbnails.add(url);
+          if (thumbnails.length >= 3) break;
+        }
+      }
+
       // 隐藏内容标记：兼容文字提示以及模板中 showhide/replyhide
       // 等隐藏区域标识。列表页只做“存在隐藏内容”的标记，不读取隐藏正文。
       final itemText = _cleanInline(el.text);

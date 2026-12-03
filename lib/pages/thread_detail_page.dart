@@ -2509,22 +2509,29 @@ class _RichContentView extends StatelessWidget {
                 onTap: () => onImageTap?.call(url),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: CachedNetworkImage(
-                    imageUrl: url,
-                    httpHeaders: ImageRequestHeaders.headersFor(url),
-                    fit: BoxFit.fitWidth,
-                    placeholder: (_, __) => Container(
-                      constraints: const BoxConstraints(minHeight: 140),
-                      color: colors.surfaceContainerHigh,
-                      alignment: Alignment.center,
-                      child: const CircularProgressIndicator(),
-                    ),
-                    errorWidget: (_, __, ___) => Container(
-                      height: 120,
-                      color: colors.surfaceContainerHighest,
-                      alignment: Alignment.center,
-                      child: const Icon(Icons.broken_image_outlined),
-                    ),
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: ImageRequestHeaders.revision,
+                    builder: (BuildContext context, int revision, Widget? _) {
+                      return CachedNetworkImage(
+                        // Cookie 版本参与 key：变了就重建，才会重新请求。
+                        key: ValueKey<String>('post-image-$url-$revision'),
+                        imageUrl: url,
+                        httpHeaders: ImageRequestHeaders.headersFor(url),
+                        fit: BoxFit.fitWidth,
+                        placeholder: (_, __) => Container(
+                          constraints: const BoxConstraints(minHeight: 140),
+                          color: colors.surfaceContainerHigh,
+                          alignment: Alignment.center,
+                          child: const CircularProgressIndicator(),
+                        ),
+                        errorWidget: (_, __, ___) => Container(
+                          height: 120,
+                          color: colors.surfaceContainerHighest,
+                          alignment: Alignment.center,
+                          child: const Icon(Icons.broken_image_outlined),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
