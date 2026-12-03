@@ -153,6 +153,7 @@ class ApiService {
 
     // 图片组件要的站点 Cookie 从这里取（同步读缓存）。
     ImageRequestHeaders.siteCookieProvider = () => _siteImageCookie;
+    ImageRequestHeaders.loggedInProvider = () => isLoggedIn;
     // 每个请求顺手刷新一次缓存（5 秒节流），让图片侧始终贴近接口侧的状态。
     _dio.interceptors.add(
       InterceptorsWrapper(

@@ -85,6 +85,15 @@ class ImageRequestHeaders {
   /// 于是死循环，界面上就是破图 —— 这正是「帖子正文和列表图全都不显示」的原因。
   static String Function()? siteCookieProvider;
 
+  /// 是否已登录，由 `ApiService` 注入。
+  ///
+  /// 图片变成「1×1 透明占位」时，原因分两种：没登录（凭据不足）、或登录了
+  /// 但该附件本身不可见（权限/已删除）。这两种情况给用户的提示完全不同，
+  /// 所以这里需要能同步读到登录态。
+  static bool Function()? loggedInProvider;
+
+  static bool get isLoggedIn => loggedInProvider?.call() ?? false;
+
   /// Cookie 版本号。图片组件监听它，版本一变就换 key 重建，
   /// 让 `CachedNetworkImage` 重新发起请求。
   ///
@@ -142,30 +151,27 @@ class ImageRequestHeaders {
   /// - 无 Referer → `307`，`location` 指向自己 → Dart 抛 Redirect loop；
   /// - 带 `Referer: https://bbs.binmt.cc/` → `200`，直接返回原图。
   ///
-  /// **Cookie 只在主站（bbs.binmt.cc）上带**，CDN 一律不带：
-  /// 一是实测 CDN 根本不需要；二是让 CDN 图的请求头保持恒定 ——
-  /// `NetworkImage` 的 `operator ==` 只比 url，headers 一变不会重新请求，
-  /// 与其埋这个雷，不如让它压根不变。
+  /// **Cookie 对所有站点域名一律携带**（`bbs` / `icdn` / `oos` / `cdn-bbs`）。
+  ///
+  /// 早先只给主站带、CDN 不带，理由是「实测 CDN 不带也能 200」。这个理由是
+  /// 在境外机器上得出的，忽略了国内 CDN 对游客的差别对待：Discuz 的附件图
+  /// （`forum.php?mod=image&aid=...&size=300x300&key=...`）在没有完整站点
+  /// Cookie 时**不报错**，而是返回一张 **1×1 透明 GIF**。界面上既没有破图
+  /// 图标、也没有占位块 —— 就是一块纯背景色的空白，跟卡片底色融为一体。
+  ///
+  /// 参考实现 `Aioprh/mtforum-app` 的做法正是「把全站 Cookie 无差别发给每
+  /// 一张图」，它因此不需要预热、也不需要区分 host。这里照做。
   static Map<String, String> headersFor(String? url) {
     final headers = <String, String>{
       'User-Agent': userAgent,
       'Referer': _referer,
       'Accept': _accept,
     };
-    final host = _hostOf(url);
-    if (host == null) return headers;
-    if (!_isMainHost(host)) return headers;
     final siteCookie = siteCookieProvider?.call() ?? '';
     if (siteCookie.isNotEmpty) {
       headers['Cookie'] = siteCookie;
     }
     return headers;
-  }
-
-  /// 主站域名：附件、头像这类资源可能要登录态。CDN 子域不在其中。
-  static bool _isMainHost(String host) {
-    final value = host.toLowerCase();
-    return value == 'bbs.binmt.cc' || value == 'www.binmt.cc';
   }
 
   /// 预热一批图片地址（按 host 去重）。永不抛异常。
