@@ -2515,6 +2515,9 @@ class _RichContentView extends StatelessWidget {
                       return CachedNetworkImage(
                         // Cookie 版本参与 key：变了就重建，才会重新请求。
                         key: ValueKey<String>('post-image-$url-$revision'),
+                        // 磁盘缓存同样要分版本：旧 Cookie 时代可能把 WAF 挑战页
+                        // 当成图片缓存下来，不分版本就会一直命中脏缓存。
+                        cacheKey: '$url#r$revision',
                         imageUrl: url,
                         httpHeaders: ImageRequestHeaders.headersFor(url),
                         fit: BoxFit.fitWidth,
@@ -3784,6 +3787,8 @@ class _PostImages extends StatelessWidget {
             // 不给上限时，一张长截图会按原始比例铺满整屏，看起来像「图特别大」。
             constraints: const BoxConstraints(maxHeight: 360),
             child: CachedNetworkImage(
+              cacheKey:
+                  '${images.first}#r${ImageRequestHeaders.revision.value}',
               imageUrl: images.first, fit: BoxFit.cover,
               httpHeaders: ImageRequestHeaders.headersFor(images.first),
               placeholder: (_, __) => Container(height: 200, color: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -3802,6 +3807,8 @@ class _PostImages extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(8),
           child: CachedNetworkImage(
+            cacheKey:
+                '${images[index]}#r${ImageRequestHeaders.revision.value}',
             imageUrl: images[index], fit: BoxFit.cover,
             httpHeaders: ImageRequestHeaders.headersFor(images[index]),
             placeholder: (_, __) => Container(color: Theme.of(context).colorScheme.surfaceContainerHighest),

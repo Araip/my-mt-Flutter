@@ -324,6 +324,10 @@ class _Thumb extends StatelessWidget {
       // key 里带上 Cookie 版本：版本变了就等于换了一个新组件，
       // CachedNetworkImage 才会重新发请求（它不比较 headers）。
       key: ValueKey<String>('thumb-$url-$revision'),
+      // 磁盘缓存 key 也要带版本。之前用错 Cookie 请求时，WAF 返回的挑战页
+      // HTML 会被当成「200 的响应」写进磁盘缓存；不换 key 的话，即使 Cookie
+      // 修好了，这里仍然命中那份 HTML，解码失败，图永远出不来。
+      cacheKey: '$url#r$revision',
       imageUrl: url,
       httpHeaders: ImageRequestHeaders.headersFor(url),
       fit: BoxFit.cover,
