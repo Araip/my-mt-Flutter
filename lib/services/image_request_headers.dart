@@ -48,17 +48,23 @@ class ImageRequestHeaders {
   /// 冷却，让 [warmUp] 立刻返回。即便如此，调用方也**不应该 await 它来挡渲染**。
   static const Duration _warmUpBudget = Duration(seconds: 12);
 
-  /// **绝不去碰的 host**：论坛自身的域名。
+  /// **站点主域及其全部子域**：`bbs.binmt.cc`（论坛）、`icdn.binmt.cc`（图片 CDN）、
+  /// `oos.binmt.cc`（对象存储）、`cdn-bbs.mt2.cn` 等。
   ///
-  /// 它的 `acw_sc__v2` 通行 Cookie 是 ApiService 拿来跑接口的，属于「关键资源」；
-  /// 图片服务在这里多发一次无 Cookie 的请求，就可能让 WAF 把整段通行证作废，
-  /// 直接后果就是首页/帖子列表请求全部被挑战页挡掉（表现：列表空白）。
-  /// 站点自身的静态图没有通行证时本来就取不到，保持原样即可，不要雪上加霜。
-  static const Set<String> _neverWarmHosts = <String>{
-    'bbs.binmt.cc',
-    'www.binmt.cc',
-    'binmt.cc',
-  };
+  /// 这些域名共用同一套阿里云 ESA 风控，`acw_sc__v2` / `acw_tc` 是按 `.binmt.cc`
+  /// 下发的域级 Cookie —— 也就是说，**论坛那一份通行证对图片 CDN 同样有效**。
+  /// 图片本体几乎全托管在 `icdn` / `oos` 上，所以这里绝不能只认 `bbs`：
+  /// 只要漏掉 `icdn`，正文配图就会因为「没带通行证」被 307 打回自己，
+  /// 表现就是图片全空。
+  ///
+  /// 对这些域名只「复用」现成 Cookie，不主动发探测请求。
+  static bool isSiteHost(String host) {
+    final value = host.toLowerCase();
+    return value == 'binmt.cc' ||
+        value.endsWith('.binmt.cc') ||
+        value == 'mt2.cn' ||
+        value.endsWith('.mt2.cn');
+  }
 
   static CookieJar? _jar;
   static Dio? _dio;
@@ -137,9 +143,9 @@ class ImageRequestHeaders {
     };
     final host = _hostOf(url);
     if (host == null) return headers;
-    if (_neverWarmHosts.contains(host)) {
-      // 站点自身：不做主动预热（见 [_neverWarmHosts]），但把 ApiService
-      // 已经握着的那份 Cookie 复用过来。没有它，附件图必被 WAF 打回。
+    if (isSiteHost(host)) {
+      // 站点主域/子域：不做主动探测（见 [isSiteHost]），但把 ApiService
+      // 已经握着的那份 Cookie 复用过来。没有它，附件图和 CDN 图必被 WAF 打回。
       final siteCookie = siteCookieProvider?.call() ?? '';
       if (siteCookie.isNotEmpty) {
         headers['Cookie'] = siteCookie;
@@ -163,7 +169,7 @@ class ImageRequestHeaders {
       if (url == null) continue;
       final host = _hostOf(url);
       if (host == null) continue;
-      if (_neverWarmHosts.contains(host)) continue;
+      if (isSiteHost(host)) continue;
       firstUrlByHost.putIfAbsent(host, () => url.trim());
     }
     if (firstUrlByHost.isEmpty) return;

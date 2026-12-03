@@ -2072,6 +2072,11 @@ class ForumParser {
         lower.contains('/static/image/') ||
         lower.contains('avatar.php') ||
         lower.contains('/uc_server/avatar') ||
+        // Discuz 的静态头像目录（data/avatar/000/01/23_avatar_middle.jpg）。
+        // 楼层里每个作者都会带一张，漏掉就会在「本帖图片」里出现
+        // 一串重复的大头像 —— 用户会以为是头像尺寸失控。
+        lower.contains('data/avatar') ||
+        lower.contains('/avatar/') ||
         classes.contains('top_tximg') ||
         classes.contains('avatar')) {
       return false;

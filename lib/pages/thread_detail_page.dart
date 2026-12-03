@@ -3780,12 +3780,16 @@ class _PostImages extends StatelessWidget {
         onTap: () => onTap(0),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: CachedNetworkImage(
-            imageUrl: images.first, fit: BoxFit.cover,
-            httpHeaders: ImageRequestHeaders.headersFor(images.first),
-            placeholder: (_, __) => Container(height: 200, color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const Center(child: CircularProgressIndicator())),
-            errorWidget: (_, __, ___) => const SizedBox.shrink()),
+          child: ConstrainedBox(
+            // 不给上限时，一张长截图会按原始比例铺满整屏，看起来像「图特别大」。
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: CachedNetworkImage(
+              imageUrl: images.first, fit: BoxFit.cover,
+              httpHeaders: ImageRequestHeaders.headersFor(images.first),
+              placeholder: (_, __) => Container(height: 200, color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: const Center(child: CircularProgressIndicator())),
+              errorWidget: (_, __, ___) => const SizedBox.shrink()),
+          ),
         ),
       );
     }
