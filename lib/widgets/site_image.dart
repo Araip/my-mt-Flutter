@@ -60,6 +60,14 @@ class SiteImage extends StatefulWidget {
 class _SiteImageState extends State<SiteImage> {
   late NetworkImage _provider;
 
+  /// 重试次数，参与 [Image] 的 key。
+  ///
+  /// 只 evict 缓存是不够的：`Image` 的 `didUpdateWidget` 用 `widget.image !=
+  /// oldWidget.image` 决定要不要重新 resolve，而 `NetworkImage` 的
+  /// `operator ==` 只比 url 和 scale —— 两次是「相等」的，于是它什么都不做，
+  /// 界面原样停在错误态。换 key 会重建 State，`initState` 里才会重新 resolve。
+  int _attempt = 0;
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +79,7 @@ class _SiteImageState extends State<SiteImage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
       _provider = _buildProvider();
+      _attempt = 0;
     }
   }
 
@@ -80,13 +89,10 @@ class _SiteImageState extends State<SiteImage> {
       );
 
   /// 从内存缓存里踢掉这一条，下一次 build 才会真的重新发起请求。
-  ///
-  /// `NetworkImage` 的 `operator ==` 只比较 url 和 scale —— 不比较 headers。
-  /// 所以请求头修好了以后，如果不显式 evict，界面上仍然是上一次失败的
-  /// ImageStream，点多少次重试都没用。
   void _retry() {
     PaintingBinding.instance.imageCache.evict(_provider);
     setState(() {
+      _attempt++;
       _provider = _buildProvider();
     });
   }
@@ -115,6 +121,8 @@ class _SiteImageState extends State<SiteImage> {
       borderRadius: widget.radius,
       child: Image.network(
         widget.url,
+        // key 参与重试：见 [_SiteImageState._attempt] 的说明。
+        key: ValueKey<String>('${widget.url}#$_attempt'),
         width: widget.width,
         height: widget.height,
         fit: widget.fit,
