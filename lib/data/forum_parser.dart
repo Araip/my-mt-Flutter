@@ -164,8 +164,7 @@ class ForumParser {
           if (classes.contains('top_tximg') || classes.contains('avatar')) {
             continue;
           }
-          final src = img.attributes['file'] ??
-              img.attributes['zoomfile'] ??
+          final src = _pickImageSource(img) ??
               img.attributes['data-src'] ??
               img.attributes['data-original'] ??
               img.attributes['src'];
@@ -655,8 +654,7 @@ class ForumParser {
 
     final images = <String>[];
     for (final image in message.querySelectorAll('.comiis_postimg img, img')) {
-      final candidate = image.attributes['zoomfile'] ??
-          image.attributes['file'] ??
+      final candidate = _pickImageSource(image) ??
           image.attributes['data-original'] ??
           image.attributes['data-src'] ??
           image.attributes['src'];
@@ -840,9 +838,7 @@ class ForumParser {
     }
 
     String? mediaUrl(html_dom.Element element) {
-      final direct = element.attributes['src'] ??
-          element.attributes['data'] ??
-          element.attributes['file'];
+      final direct = _pickImageSource(element);
       if (direct != null && direct.trim().isNotEmpty) {
         return _absoluteUrl(direct, baseUrl);
       }
@@ -879,8 +875,7 @@ class ForumParser {
     }
 
     bool isRenderableInlineImage(html_dom.Element image) {
-      final candidate = image.attributes['zoomfile'] ??
-          image.attributes['file'] ??
+      final candidate = _pickImageSource(image) ??
           image.attributes['data-original'] ??
           image.attributes['data-src'] ??
           image.attributes['src'];
@@ -1531,8 +1526,7 @@ class ForumParser {
           return;
 
         case 'img':
-          final rawUrl = node.attributes['zoomfile'] ??
-              node.attributes['file'] ??
+          final rawUrl = _pickImageSource(node) ??
               node.attributes['data-original'] ??
               node.attributes['data-src'] ??
               node.attributes['src'];
@@ -2131,8 +2125,7 @@ class ForumParser {
     final result = <String>[];
 
     for (final image in fragment.querySelectorAll('img')) {
-      final candidate = image.attributes['zoomfile'] ??
-          image.attributes['file'] ??
+      final candidate = _pickImageSource(image) ??
           image.attributes['data-original'] ??
           image.attributes['data-src'] ??
           image.attributes['src'];
@@ -2166,8 +2159,7 @@ class ForumParser {
       if (!isAttachment) continue;
 
       final wrapsPostImage = anchor.querySelectorAll('img').any((image) {
-        final candidate = image.attributes['zoomfile'] ??
-            image.attributes['file'] ??
+        final candidate = _pickImageSource(image) ??
             image.attributes['data-original'] ??
             image.attributes['data-src'] ??
             image.attributes['src'];
@@ -2192,19 +2184,37 @@ class ForumParser {
     return result;
   }
 
+  /// 从一段 `<img ...>` 原始标签里按优先级取图片地址。
+  ///
+  /// 正则路径不能用「第一个匹配到的属性名」，因为 Discuz 常见写法是
+  /// `<img src="none.png" data-src="real.jpg">` —— 谁写在前面就取谁，
+  /// 结果取到占位图。必须按优先级逐个属性找。
+  static String? _pickSourceFromTag(String tag) {
+    for (final attr in _imageSourceAttrs) {
+      final match = RegExp(
+        '''\\b${RegExp.escape(attr)}\\s*=\\s*['"]([^'"]*)['"]''',
+        caseSensitive: false,
+      ).firstMatch(tag);
+      final value = match?.group(1)?.trim();
+      if (value == null || value.isEmpty) continue;
+      if (_isPlaceholderImageUrl(value)) continue;
+      return value;
+    }
+    return null;
+  }
+
   List<String> _extractImagesFromRaw(String raw, String baseUrl) {
     final result = <String>[];
-    final pattern = RegExp(
-      r'''<img\b[^>]*(?:zoomfile|file|data-original|data-src|src)\s*=\s*['"]([^'"]+)['"][^>]*>''',
-      caseSensitive: false,
-    );
+    final pattern = RegExp(r'''<img\b[^>]*>''', caseSensitive: false);
     for (final match in pattern.allMatches(raw)) {
-      final url = _absoluteUrl(match.group(1), baseUrl);
+      final url = _absoluteUrl(_pickSourceFromTag(match.group(0)!), baseUrl);
       if (url == null ||
           SmileyCatalog.isForumSmileyUrl(url) ||
           url.contains('/static/image/') ||
           url.contains('avatar.php') ||
-          url.contains('/uc_server/avatar')) {
+          url.contains('/uc_server/avatar') ||
+          url.contains('data/avatar') ||
+          url.contains('/avatar/')) {
         continue;
       }
       if (!result.contains(url)) result.add(url);
@@ -2678,9 +2688,69 @@ class ForumParser {
     return null;
   }
 
+  /// 图片地址的属性优先级。
+  ///
+  /// 移动端模板（comiis）与 PC 模板写法不同，同一张图可能只有其中一个属性：
+  ///
+  /// - `comiis_loadimages`：comiis 模板的懒加载真实地址，`src` 只是占位图；
+  /// - `data-src` / `data-original`：通用懒加载；
+  /// - `zoomfile`：Discuz PC 版的大图；
+  /// - `file`：附件缩略图；
+  /// - `src`：兜底；
+  /// - `longdesc`：少数模板把原图放这儿。
+  ///
+  /// 之前只认 `file / data-* / src`，comiis 模板下会取到 `src` 的占位图
+  /// （`none.png`、`imageloading.gif`），正文看起来就是「一张图都没有」。
+  static const List<String> _imageSourceAttrs = <String>[
+    'comiis_loadimages',
+    'data-src',
+    'data-original',
+    'zoomfile',
+    'file',
+    'src',
+    'longdesc',
+  ];
+
+  /// 占位图 / 懒加载骨架图，取到它们等于没取到。
+  static bool _isPlaceholderImageUrl(String url) {
+    final value = url.toLowerCase();
+    return value.contains('none.png') ||
+        value.contains('imageloading.gif') ||
+        value.contains('noavatar') ||
+        value.contains('/common/none');
+  }
+
+  /// 按 [_imageSourceAttrs] 取第一个有效（非占位）的图片地址。
+  String? _pickImageSource(html_dom.Element image) {
+    for (final attr in _imageSourceAttrs) {
+      final value = image.attributes[attr]?.trim();
+      if (value == null || value.isEmpty) continue;
+      if (_isPlaceholderImageUrl(value)) continue;
+      return value;
+    }
+    return null;
+  }
+
+  /// 解码 HTML 实体。
+  ///
+  /// 正则路径（[_extractImagesFromRaw]）拿到的属性值是**未经解析的原文**，
+  /// 论坛的 `forum.php?mod=image&amp;aid=123` 会带着 `&amp;`。直接请求时
+  /// `&amp;` 会被当成参数名的一部分，服务端拿到的是错的 aid —— 图自然出不来。
+  /// DOM 路径（package:html）会自动解码，所以只有正则需要补这一步。
+  static String _decodeHtmlEntities(String value) {
+    if (!value.contains('&')) return value;
+    return value
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
+  }
+
   String? _absoluteUrl(String? raw, String baseUrl) {
     if (raw == null) return null;
-    final value = raw.trim();
+    final value = _decodeHtmlEntities(raw.trim());
     if (value.isEmpty) return null;
     if (value.startsWith('//')) return 'https:$value';
     if (RegExp(r'^https?://', caseSensitive: false).hasMatch(value)) {

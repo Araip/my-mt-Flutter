@@ -25,9 +25,13 @@ class ImageRequestHeaders {
   ImageRequestHeaders._();
 
   /// 站点对移动端模板下发的 UA，取 Cookie 时保持一致。
+  ///
+  /// 用真实存在的版本号（Chrome 124 / Pixel 8）。早先写的 Chrome/150 根本
+  /// 还没发布，WAF 的 UA 指纹库不认识，容易被打上「可疑客户端」标记 ——
+  /// 拿到的 `acw_sc__v2` 和发出去的对不上。
   static const String userAgent =
-      'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36';
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
   static const String _referer = 'https://bbs.binmt.cc/';
 
@@ -133,8 +137,15 @@ class ImageRequestHeaders {
 
   /// 图片组件要用的请求头。**这里不会发任何网络请求。**
   ///
-  /// 还没有预热到 Cookie 时只返回基础头（UA / Referer / Accept），
-  /// 让图片组件自己去试；预热完成后的重建自然会带上 Cookie。
+  /// 关键只有一条：`Referer` 必须是站点首页。
+  /// 实测 `icdn.binmt.cc` / `cdn.binmt.cc`：
+  /// - 无 Referer → `307`，`location` 指向自己 → Dart 抛 Redirect loop；
+  /// - 带 `Referer: https://bbs.binmt.cc/` → `200`，直接返回原图。
+  ///
+  /// **Cookie 只在主站（bbs.binmt.cc）上带**，CDN 一律不带：
+  /// 一是实测 CDN 根本不需要；二是让 CDN 图的请求头保持恒定 ——
+  /// `NetworkImage` 的 `operator ==` 只比 url，headers 一变不会重新请求，
+  /// 与其埋这个雷，不如让它压根不变。
   static Map<String, String> headersFor(String? url) {
     final headers = <String, String>{
       'User-Agent': userAgent,
@@ -143,20 +154,18 @@ class ImageRequestHeaders {
     };
     final host = _hostOf(url);
     if (host == null) return headers;
-    if (isSiteHost(host)) {
-      // 站点主域/子域：不做主动探测（见 [isSiteHost]），但把 ApiService
-      // 已经握着的那份 Cookie 复用过来。没有它，附件图和 CDN 图必被 WAF 打回。
-      final siteCookie = siteCookieProvider?.call() ?? '';
-      if (siteCookie.isNotEmpty) {
-        headers['Cookie'] = siteCookie;
-      }
-      return headers;
-    }
-    final cookie = _cookieByHost[host];
-    if (cookie != null && cookie.isNotEmpty) {
-      headers['Cookie'] = cookie;
+    if (!_isMainHost(host)) return headers;
+    final siteCookie = siteCookieProvider?.call() ?? '';
+    if (siteCookie.isNotEmpty) {
+      headers['Cookie'] = siteCookie;
     }
     return headers;
+  }
+
+  /// 主站域名：附件、头像这类资源可能要登录态。CDN 子域不在其中。
+  static bool _isMainHost(String host) {
+    final value = host.toLowerCase();
+    return value == 'bbs.binmt.cc' || value == 'www.binmt.cc';
   }
 
   /// 预热一批图片地址（按 host 去重）。永不抛异常。

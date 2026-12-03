@@ -1,8 +1,8 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/image_request_headers.dart';
+import 'site_image.dart';
 
 /// 全局统一帖子列表卡片。
 ///
@@ -120,7 +120,12 @@ class ThreadCard extends StatelessWidget {
                     radius: 12,
                     backgroundColor: colors.secondaryContainer,
                     backgroundImage: thread.avatarUrl?.isNotEmpty == true
-                        ? CachedNetworkImageProvider(thread.avatarUrl!)
+                        ? NetworkImage(
+                            thread.avatarUrl!,
+                            headers: ImageRequestHeaders.headersFor(
+                              thread.avatarUrl,
+                            ),
+                          )
                         : null,
                     child: thread.avatarUrl?.isNotEmpty == true
                         ? null
@@ -255,94 +260,53 @@ class _ThumbnailStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 监听 Cookie 版本：预热/登录状态变化后换 key 重建，
-    // 否则 provider 相等，破图不会自己恢复。
-    return ValueListenableBuilder<int>(
-      valueListenable: ImageRequestHeaders.revision,
-      builder: (BuildContext context, int revision, Widget? _) {
-        Widget tile(int index, {BorderRadius? radius}) {
-          return ClipRRect(
-            borderRadius: radius ?? BorderRadius.circular(11),
-            child: _Thumb(url: thumbs[index], revision: revision),
-          );
-        }
+    Widget tile(int index, {BorderRadius? radius}) {
+      return ClipRRect(
+        borderRadius: radius ?? BorderRadius.circular(11),
+        child: SiteImage(
+          url: thumbs[index],
+          fit: BoxFit.cover,
+        ),
+      );
+    }
 
-        if (thumbs.length == 1) {
-          // 单图走宽幅，观感接近正文里的配图。
-          return AspectRatio(
-            aspectRatio: 16 / 8.4,
-            child: tile(0),
-          );
-        }
-        if (thumbs.length == 2) {
-          return SizedBox(
-            height: 128,
-            child: Row(
+    if (thumbs.length == 1) {
+      // 单图走宽幅，观感接近正文里的配图。
+      return AspectRatio(
+        aspectRatio: 16 / 8.4,
+        child: tile(0),
+      );
+    }
+    if (thumbs.length == 2) {
+      return SizedBox(
+        height: 128,
+        child: Row(
+          children: [
+            Expanded(child: tile(0)),
+            const SizedBox(width: 3),
+            Expanded(child: tile(1)),
+          ],
+        ),
+      );
+    }
+    // 三张：左大右二，比三等分更容易一眼看出主图。
+    return SizedBox(
+      height: 132,
+      child: Row(
+        children: [
+          Expanded(flex: 5, child: tile(0)),
+          const SizedBox(width: 3),
+          Expanded(
+            flex: 3,
+            child: Column(
               children: [
-                Expanded(child: tile(0)),
-                const SizedBox(width: 3),
                 Expanded(child: tile(1)),
+                const SizedBox(height: 3),
+                Expanded(child: tile(2)),
               ],
             ),
-          );
-        }
-        // 三张：左大右二，比三等分更容易一眼看出主图。
-        return SizedBox(
-          height: 132,
-          child: Row(
-            children: [
-              Expanded(flex: 5, child: tile(0)),
-              const SizedBox(width: 3),
-              Expanded(
-                flex: 3,
-                child: Column(
-                  children: [
-                    Expanded(child: tile(1)),
-                    const SizedBox(height: 3),
-                    Expanded(child: tile(2)),
-                  ],
-                ),
-              ),
-            ],
           ),
-        );
-      },
-    );
-  }
-}
-
-class _Thumb extends StatelessWidget {
-  final String url;
-  final int revision;
-
-  const _Thumb({required this.url, required this.revision});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return CachedNetworkImage(
-      // key 里带上 Cookie 版本：版本变了就等于换了一个新组件，
-      // CachedNetworkImage 才会重新发请求（它不比较 headers）。
-      key: ValueKey<String>('thumb-$url-$revision'),
-      // 磁盘缓存 key 也要带版本。之前用错 Cookie 请求时，WAF 返回的挑战页
-      // HTML 会被当成「200 的响应」写进磁盘缓存；不换 key 的话，即使 Cookie
-      // 修好了，这里仍然命中那份 HTML，解码失败，图永远出不来。
-      cacheKey: '$url#r$revision',
-      imageUrl: url,
-      httpHeaders: ImageRequestHeaders.headersFor(url),
-      fit: BoxFit.cover,
-      fadeInDuration: const Duration(milliseconds: 120),
-      placeholder: (_, __) => Container(
-        color: colors.surfaceContainerHighest,
-      ),
-      errorWidget: (_, __, ___) => Container(
-        color: colors.surfaceContainerHighest,
-        alignment: Alignment.center,
-        child: Icon(
-          Icons.broken_image_outlined,
-          size: 19,
-          color: colors.outline,
-        ),
+        ],
       ),
     );
   }

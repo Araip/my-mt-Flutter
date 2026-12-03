@@ -32,8 +32,8 @@ class ApiService {
   /// 完全相同的 UA**，否则拿到的 cookie 可能与 UA 绑定，出现"浏览器里过了、
   /// App 请求还是被拦"。
   static const String mobileUserAgent =
-      'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36';
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
   ApiService._();
   static final ApiService instance = ApiService._();
@@ -170,7 +170,7 @@ class ApiService {
           'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
                   'AppleWebKit/537.36 (KHTML, like Gecko) '
-                  'Chrome/150.0.0.0 Safari/537.36',
+                  'Chrome/124.0.0.0 Safari/537.36',
           'Accept-Language': 'zh-CN,zh;q=0.9',
           // 同样不要手动设 Accept-Encoding（见上方 _dio 的说明）
         },

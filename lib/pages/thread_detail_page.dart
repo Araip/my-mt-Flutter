@@ -17,6 +17,7 @@ import '../services/comment_thread_service.dart';
 import '../services/comment_filter_service.dart';
 import '../widgets/app_state_view.dart';
 import '../widgets/user_level_badge.dart';
+import '../widgets/site_image.dart';
 import '../routes/forum_link_router.dart';
 import 'account/user_profile_page.dart';
 import 'thread_editor_page.dart';
@@ -2008,7 +2009,12 @@ class _PostCard extends StatelessWidget {
                     backgroundColor: colors.surfaceContainerHighest,
                     backgroundImage: post.avatarUrl == null
                         ? null
-                        : CachedNetworkImageProvider(post.avatarUrl!),
+                        : NetworkImage(
+                            post.avatarUrl!,
+                            headers: ImageRequestHeaders.headersFor(
+                              post.avatarUrl,
+                            ),
+                          ),
                     child: post.avatarUrl == null
                         ? Text(_initial(post.authorName))
                         : null,
@@ -2509,32 +2515,16 @@ class _RichContentView extends StatelessWidget {
                 onTap: () => onImageTap?.call(url),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: ImageRequestHeaders.revision,
-                    builder: (BuildContext context, int revision, Widget? _) {
-                      return CachedNetworkImage(
-                        // Cookie 版本参与 key：变了就重建，才会重新请求。
-                        key: ValueKey<String>('post-image-$url-$revision'),
-                        // 磁盘缓存同样要分版本：旧 Cookie 时代可能把 WAF 挑战页
-                        // 当成图片缓存下来，不分版本就会一直命中脏缓存。
-                        cacheKey: '$url#r$revision',
-                        imageUrl: url,
-                        httpHeaders: ImageRequestHeaders.headersFor(url),
-                        fit: BoxFit.fitWidth,
-                        placeholder: (_, __) => Container(
-                          constraints: const BoxConstraints(minHeight: 140),
-                          color: colors.surfaceContainerHigh,
-                          alignment: Alignment.center,
-                          child: const CircularProgressIndicator(),
-                        ),
-                        errorWidget: (_, __, ___) => Container(
-                          height: 120,
-                          color: colors.surfaceContainerHighest,
-                          alignment: Alignment.center,
-                          child: const Icon(Icons.broken_image_outlined),
-                        ),
-                      );
-                    },
+                  child: SiteImage(
+                    url: url,
+                    // 按屏宽解码：正文截图动辄 3768px 宽，整张进内存会 OOM。
+                    cacheWidth:
+                        (MediaQuery.sizeOf(context).width *
+                                MediaQuery.devicePixelRatioOf(context))
+                            .round()
+                            .clamp(320, 1440),
+                    fit: BoxFit.fitWidth,
+                    placeholderHeight: 160,
                   ),
                 ),
               ),
@@ -3778,42 +3768,47 @@ class _PostImages extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final scale = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (screen.width * scale).round().clamp(320, 1440);
+
     if (images.length == 1) {
+      // 上限放到一屏半，并且用 contain：再长的截图也整体缩进框里，不裁。
+      final maxHeight = (screen.height * 1.5).clamp(360.0, 1400.0);
       return GestureDetector(
         onTap: () => onTap(0),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: ConstrainedBox(
-            // 不给上限时，一张长截图会按原始比例铺满整屏，看起来像「图特别大」。
-            constraints: const BoxConstraints(maxHeight: 360),
-            child: CachedNetworkImage(
-              cacheKey:
-                  '${images.first}#r${ImageRequestHeaders.revision.value}',
-              imageUrl: images.first, fit: BoxFit.cover,
-              httpHeaders: ImageRequestHeaders.headersFor(images.first),
-              placeholder: (_, __) => Container(height: 200, color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: const Center(child: CircularProgressIndicator())),
-              errorWidget: (_, __, ___) => const SizedBox.shrink()),
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: SiteImage(
+              url: images.first,
+              width: double.infinity,
+              fit: BoxFit.contain,
+              cacheWidth: cacheWidth,
+              placeholderHeight: 160,
+            ),
           ),
         ),
       );
     }
     return GridView.builder(
-      shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 6, mainAxisSpacing: 6),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 6,
+        mainAxisSpacing: 6,
+      ),
       itemCount: images.length,
       itemBuilder: (context, index) => GestureDetector(
         onTap: () => onTap(index),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: CachedNetworkImage(
-            cacheKey:
-                '${images[index]}#r${ImageRequestHeaders.revision.value}',
-            imageUrl: images[index], fit: BoxFit.cover,
-            httpHeaders: ImageRequestHeaders.headersFor(images[index]),
-            placeholder: (_, __) => Container(color: Theme.of(context).colorScheme.surfaceContainerHighest),
-            errorWidget: (_, __, ___) => Container(color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const Icon(Icons.broken_image_outlined))),
+          child: SiteImage(
+            url: images[index],
+            fit: BoxFit.cover,
+          ),
         ),
       ),
     );
@@ -3857,7 +3852,10 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
           itemCount: widget.images.length,
           onPageChanged: (i) => setState(() => _currentIndex = i),
           builder: (context, index) => PhotoViewGalleryPageOptions(
-            imageProvider: CachedNetworkImageProvider(widget.images[index]),
+            imageProvider: NetworkImage(
+              widget.images[index],
+              headers: ImageRequestHeaders.headersFor(widget.images[index]),
+            ),
             minScale: PhotoViewComputedScale.contained,
             maxScale: PhotoViewComputedScale.covered * 3,
             heroAttributes: PhotoViewHeroAttributes(tag: 'image_$index'),
